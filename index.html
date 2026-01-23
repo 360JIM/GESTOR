@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Gestor de Tiempo Diario</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body{
+      font-family: Arial, sans-serif;
+      background:#f4f6f8;
+      margin:0;
+      padding:0;
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      min-height:100vh;
+    }
+    .todo-container{
+      background:#fff;
+      width:95%;
+      max-width:520px;
+      padding:16px;
+      border-radius:10px;
+      box-shadow:0 4px 10px rgba(0,0,0,0.1);
+    }
+    h1{ text-align:center; margin:4px 0; font-size:20px; }
+    .subtitle{ text-align:center; font-size:13px; color:#555; margin-bottom:10px; }
+
+    .day-controls{
+      display:flex;
+      justify-content:space-between;
+      gap:6px;
+      margin-bottom:10px;
+    }
+
+    button{
+      padding:6px 10px;
+      font-size:13px;
+      border:none;
+      border-radius:6px;
+      cursor:pointer;
+      color:#fff;
+      background:#4CAF50;
+    }
+    button.secondary{ background:#2196F3; }
+    button.gray{ background:#9e9e9e; }
+    button.danger{ background:#f44336; font-size:12px; padding:4px 6px; }
+    button.start-btn{ background:#2196F3; font-size:12px; padding:4px 6px; }
+
+    .input-row{ display:flex; gap:6px; margin-bottom:8px; }
+    .input-row input{
+      padding:8px;
+      font-size:14px;
+      box-sizing:border-box;
+    }
+    .input-row input:first-child{ flex:1; }
+
+    .priority-row{
+      display:flex;
+      justify-content:space-between;
+      font-size:13px;
+      margin-bottom:8px;
+    }
+
+    ul{ list-style:none; padding:0; margin-top:12px; }
+    li{ margin-bottom:8px; }
+
+    .task{
+      background:#f9fafb;
+      padding:10px;
+      border-radius:8px;
+      box-shadow:0 2px 4px rgba(0,0,0,0.05);
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+    }
+    .task-row{
+      display:flex;
+      align-items:center;
+      gap:6px;
+    }
+    .task span{ flex:1; font-size:14px; }
+    .timer{ font-size:12px; color:#555; min-width:50px; }
+
+    .priority-high{ border-left:5px solid #d32f2f; }
+    .priority-medium{ border-left:5px solid #f57c00; }
+    .priority-low{ border-left:5px solid #388e3c; }
+
+    .completed span{ text-decoration:line-through; color:#888; }
+
+    .progress-bar{
+      width:100%;
+      height:6px;
+      background:#e0e0e0;
+      border-radius:4px;
+      overflow:hidden;
+    }
+    .progress-fill{
+      height:100%;
+      width:0%;
+      background:#4CAF50;
+      transition:width .4s linear, background .4s linear;
+    }
+
+    .summary{ font-size:13px; color:#444; margin-top:8px; text-align:center; }
+  </style>
+</head>
+<body>
+
+<div class="todo-container">
+  <h1 id="dayTitle">Día 1</h1>
+  <div class="subtitle">Máximo 3 tareas de alta prioridad</div>
+
+  <div class="day-controls">
+    <button onclick="prevDay()">◀</button>
+    <button class="secondary" onclick="copyPreviousDay()">Copiar día anterior</button>
+    <button onclick="nextDay()">▶</button>
+  </div>
+
+  <div class="input-row">
+    <input id="taskInput" type="text" placeholder="Tarea" />
+    <input id="timeInput" type="number" placeholder="Min" />
+  </div>
+
+  <div class="priority-row">
+    <label><input type="radio" name="priority" value="high" checked /> Alta ⭐</label>
+    <label><input type="radio" name="priority" value="medium" /> Media</label>
+    <label><input type="radio" name="priority" value="low" /> Baja</label>
+  </div>
+
+  <button onclick="addTask()">Agregar tarea</button>
+
+  <ul id="taskList"></ul>
+
+  <div class="summary" id="summaryText"></div>
+
+  <button class="gray" onclick="clearDay()">Limpiar día</button>
+</div>
+
+<script>
+let currentDay = 1;
+let activeTimer = null;
+const data = JSON.parse(localStorage.getItem('planner_time')) || {};
+
+// --- Audio (requerido en móviles) ---
+let audioCtx;
+function initAudio(){
+  if(!audioCtx){ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
+}
+document.addEventListener('click', initAudio, { once:true });
+
+function playAlarm(){
+  if(!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.frequency.value = 880;
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  gain.gain.value = 0.4;
+  osc.start();
+  osc.stop(audioCtx.currentTime + 1.5);
+  if(navigator.vibrate){ navigator.vibrate([300,200,300,200,600]); }
+}
+
+function saveData(){ localStorage.setItem('planner_time', JSON.stringify(data)); }
+
+function loadDay(){
+  document.getElementById('dayTitle').textContent = `Día ${currentDay}`;
+  const list = document.getElementById('taskList');
+  list.innerHTML='';
+  const tasks = data[currentDay] || [];
+  tasks.sort((a,b)=>a.time-b.time);
+  tasks.forEach((t,i)=>renderTask(t,i));
+  updateSummary();
+}
+
+function updateSummary(){
+  const tasks = data[currentDay] || [];
+  const total = tasks.reduce((s,t)=>s+t.time,0);
+  const done = tasks.filter(t=>t.completed).length;
+  document.getElementById('summaryText').textContent =
+    `Tareas: ${tasks.length} | Completadas: ${done} | Tiempo planificado: ${total} min`;
+}
+
+function addTask(){
+  const text = taskInput.value.trim();
+  const time = parseInt(timeInput.value)||0;
+  const priority = document.querySelector('input[name="priority"]:checked').value;
+  if(!text) return;
+
+  if(!data[currentDay]) data[currentDay]=[];
+
+  if(priority==='high'){
+    const count = data[currentDay].filter(t=>t.priority==='high').length;
+    if(count>=3){ alert('Máximo 3 tareas de prioridad alta'); return; }
+  }
+
+  data[currentDay].push({ text, time, priority, completed:false });
+  saveData();
+  taskInput.value=''; timeInput.value=''; taskInput.focus();
+  loadDay();
+}
+
+// Enter en minutos agrega tarea
+timeInput.addEventListener('keydown',e=>{ if(e.key==='Enter') addTask(); });
+
+function startTimer(task,label,bar){
+  if(activeTimer) clearInterval(activeTimer);
+  if(task.time<=0) return;
+
+  const total = task.time*60;
+  const start = Date.now();
+  const end = start + total*1000;
+  task.alarmPlayed=false;
+
+  function tick(){
+    const diff = Math.floor((end-Date.now())/1000);
+    const neg = diff<0;
+    const sec = Math.abs(diff);
+    const m = Math.floor(sec/60);
+    const s = sec%60;
+    label.textContent = `${neg?'-':''}${m}:${s.toString().padStart(2,'0')}`;
+
+    const prog = Math.min(1, Math.max(0, 1-diff/total));
+    bar.style.width = `${prog*100}%`;
+    bar.style.background = diff>0 ? '#4CAF50' : '#f44336';
+
+    if(diff<=0 && !task.alarmPlayed){
+      task.alarmPlayed=true;
+      playAlarm();
+      alert(`Tiempo terminado: ${task.text}`);
+    }
+  }
+  tick();
+  activeTimer = setInterval(tick,1000);
+}
+
+function renderTask(task,index){
+  const li=document.createElement('li');
+  const box=document.createElement('div');
+  box.className=`task priority-${task.priority} ${task.completed?'completed':''}`;
+
+  const row=document.createElement('div'); row.className='task-row';
+
+  const check=document.createElement('input'); check.type='checkbox'; check.checked=task.completed;
+  check.onchange=()=>{ task.completed=check.checked; saveData(); loadDay(); };
+
+  const timer=document.createElement('span'); timer.className='timer'; timer.textContent=`${task.time}:00`;
+  const text=document.createElement('span'); text.textContent=`${task.text} (${task.time} min)`;
+
+  const start=document.createElement('button'); start.textContent='▶'; start.className='start-btn';
+
+  const del=document.createElement('button'); del.textContent='✖'; del.className='danger';
+  del.onclick=()=>{ data[currentDay].splice(index,1); saveData(); loadDay(); };
+
+  const bar=document.createElement('div'); bar.className='progress-bar';
+  const fill=document.createElement('div'); fill.className='progress-fill'; bar.appendChild(fill);
+
+  start.onclick=()=>startTimer(task,timer,fill);
+
+  row.append(check,timer,text,start,del);
+  box.append(row,bar);
+  li.appendChild(box);
+  taskList.appendChild(li);
+}
+
+function copyPreviousDay(){ if(currentDay>1 && data[currentDay-1]){ data[currentDay]=JSON.parse(JSON.stringify(data[currentDay-1])); saveData(); loadDay(); } }
+function clearDay(){ if(confirm('¿Borrar tareas del día?')){ data[currentDay]=[]; saveData(); loadDay(); } }
+function nextDay(){ currentDay++; loadDay(); }
+function prevDay(){ if(currentDay>1){ currentDay--; loadDay(); } }
+
+loadDay();
+</script>
+</body>
+</html>
