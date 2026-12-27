@@ -1,0 +1,24 @@
+name: Generar APK
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          unzip -o mi-ruta-apk-capacitor.zip
+          npm install
+          npx cap add android
+          cp android-nativo/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp android-nativo/MainActivity.java android/app/src/main/java/com/miruta/app/MainActivity.java
+          cp android-nativo/AlarmReceiver.java android/app/src/main/java/com/miruta/app/AlarmReceiver.java
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mi-Ruta-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
